@@ -10,10 +10,12 @@
 
 - 背景层（`.winter-stage__bg`）固定铺满视口并落在 `z-index: 0`，按文档顺序位于 `.nb-workbench-page` 底图之上、主内容根（`.workbench-shell-host` / `.bookshelf-page`）之下，不创建页面隔离上下文以免困住全局通知；
 - 前景层（`.winter-stage__fg`）经 `<Teleport to="body">` 挂到文档顶层，层级取 `context.zIndex.foreground`，严格 `pointer-events: none` 与 `aria-hidden="true"`，不占文档流、在 `390×844` 下自动减半雪花数量且零横向溢出。
+- 工作台两侧面板的外侧顶角叠一小片淡蓝冰纹，开着的弹窗遮到该角时暂时隐藏。冰纹可单独随面板移动，关掉飘雪仍可显示。减少透明度、高对比度或强制颜色时隐藏冰纹。
 
 ## 交互
 
 - 被动监听窗口 `pointermove` 实现鼠标划过卡片顶沿扫雪与扬粉，绝不拦截点击、选字、滚轮与拖放；
+- 右侧 Bot／会话栏收窄时，顶沿积雪随回收边向右聚拢，少量碎雪滑落。窄工具条不留积雪。
 - 被动监听窗口 `input` 事件，仅在 `.nb-ui-control` 输入框内打字时扬起极轻冰晶微闪；
 - 所有持续动效均受设置项 `snowMode` 与命令 `toggle-snow` 控制，满足暂停与关闭要求。
 
@@ -39,7 +41,7 @@ interface Props {
 
 ## 状态
 
-- `snowMode === "off"`、`document.hidden`、`prefers-reduced-motion: reduce` 或 `prefers-contrast: more` / `forced-colors: active` 时立即取消 `requestAnimationFrame` 并清空画布，零 CPU 占用；
+- `snowMode === "off"`、`document.hidden`、`prefers-reduced-motion: reduce` 或 `prefers-contrast: more` / `forced-colors: active` 时立即停下雪动画并清空画布。静置时不再请求绘制帧，几何变化时才更新可见冰纹；
 - `snowMode === "snow"` 时仅绘制背景与前景轻飘雪，不建高度场也不监听扫雪；
 - `snowMode === "snow-ledge"`（默认）时开启完整积雪积累、圆角边沿滑落与鼠标扫雪；打开弹窗/浮层时按其圆角轮廓建立反选裁切，弹窗内部控件区零飘雪与零碎雪，弹窗顶沿保留薄雪；桌面卡片切换为窄屏列表时当帧清除旧承接面。
 

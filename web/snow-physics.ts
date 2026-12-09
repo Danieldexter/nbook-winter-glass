@@ -15,6 +15,7 @@ export const BIN_WIDTH = 4;
 /** 严格限制在 7px 卡片呼吸间距内的积雪临界高度，绝不向上溢出遮挡标题栏或文字。 */
 export const MAX_SNOW_HEIGHT = 5.6;
 const MAX_LOOSE_PARTICLES = 220;
+const RIGHT_RAIL_LEDGE = "rail:auxiliarybar";
 
 export const RATE_MULTIPLIER: Readonly<Record<SnowRate, number>> = {
     slow: 0.75,
@@ -126,7 +127,7 @@ export class SnowWorld {
         }
     }
 
-    syncLedges(rects: ReadonlyArray<ThemeStageLedge>, seedInitial = false): void {
+    syncLedges(rects: ReadonlyArray<ThemeStageLedge>, seedInitial = false, animateRailCollapse = false): void {
         const seen = new Set<string>();
         for (const rect of rects) {
             if (rect.width < 24 || rect.height < 24) continue;
@@ -135,6 +136,10 @@ export class SnowWorld {
             const rL = rect.radius;
             const rR = rect.radiusRight ?? rect.radius;
             const existing = this.ledges.get(rect.id);
+            if (animateRailCollapse && existing?.id === RIGHT_RAIL_LEDGE) {
+                const travel = rect.left - existing.x;
+                if (travel >= BIN_WIDTH && rect.width < existing.w) this.#spillRailSnow(existing, travel);
+            }
             const zOrder = rect.zOrder ?? 0;
             const visibleSpans: ReadonlyArray<ThemeStageSpan> = rect.visibleSpans ?? [{start: 0, end: rect.width}];
             if (existing !== undefined && existing.bins.length === count) {
@@ -179,9 +184,23 @@ export class SnowWorld {
                 shimmerSeed: existing?.shimmerSeed ?? this.#rand() * 10,
             });
         }
-        for (const id of this.ledges.keys()) {
-            if (!seen.has(id)) this.ledges.delete(id);
+        for (const [id, ledge] of this.ledges) {
+            if (seen.has(id)) continue;
+            if (animateRailCollapse && id === RIGHT_RAIL_LEDGE) this.#spillRailSnow(ledge, ledge.w);
+            this.ledges.delete(id);
         }
+    }
+
+    /** 轨道缩窄时，高度场随边沿压缩。只把被回收一侧的可见薄雪扬成碎雪。 */
+    #spillRailSnow(ledge: SnowLedgeState, travel: number): void {
+        const bins = Math.min(ledge.bins.length, Math.ceil(travel / BIN_WIDTH));
+        let snow = 0;
+        for (let i = 0; i < bins; i += 1) {
+            if (isLocalXVisible(ledge, (i + 0.5) * BIN_WIDTH)) snow += ledge.bins[i] ?? 0;
+        }
+        if (snow < 0.65) return;
+        const x = Math.min(ledge.x + Math.min(travel, ledge.w * 0.65), this.width - 20);
+        this.#spawnLoose(x, ledge.y + 1, Math.min(105, 48 + travel * 2), 14, 1.2, Math.min(3, Math.ceil(snow / 6)), "powder");
     }
 
     /** 往某张卡片局部 x 处高斯堆雪，保证雪丘蓬松圆润。 */

@@ -8,7 +8,7 @@
  *   以及输入框打字时的极轻冰晶微闪。
  */
 
-import {onBeforeUnmount, onMounted, ref, watch} from "vue";
+import {onBeforeUnmount, onMounted, ref, shallowRef, watch} from "vue";
 
 import type {ThemeStageContext, ThemeStageLedge, ThemeStageRect} from "@notnotype/nb-plugin-sdk/workbench";
 
@@ -33,6 +33,9 @@ const highContrast = ref(false);
 const activeLedgeCount = ref(0);
 const activeOccluderCount = ref(0);
 const brushedCount = ref(0);
+const ICE_CORNER_WIDTH = 62;
+const ICE_CORNER_HEIGHT = 35;
+const iceCorners = shallowRef<ReadonlyArray<{readonly side: "left" | "right"; readonly x: number; readonly y: number}>>([]);
 
 const world = new SnowWorld();
 const pointer = {x: -999, y: -999, vx: 0, vy: 0, active: false};
@@ -61,15 +64,16 @@ function clearCanvas(canvas: HTMLCanvasElement | null): void {
 }
 
 /** 同步当前视口内的可见承接卡片、弹窗遮挡轮廓与阅读区；DOM 变化、滚动与弹窗入场过渡期间跟手刷新，稳定后即停测。 */
-function syncSceneGeometry(seedInitial = false): boolean {
+function syncSceneGeometry(seedInitial = false, animateRailCollapse = false): boolean {
     const rects = props.context.readLedges();
     const key = rects.map((r) => `${r.id}:${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}:${String(r.zOrder ?? 0)}:${String(r.visibleSpans?.length ?? -1)}`).join("|");
     const changed = key !== lastGeometryKey;
     lastGeometryKey = key;
     activeOccluders = rects.filter((rect) => rect.kind === "dialog" || rect.kind === "popover");
     activeOccluderCount.value = activeOccluders.length;
+    if (changed) syncIceCorners(rects);
     if (props.snowMode === "snow-ledge") {
-        world.syncLedges(rects, seedInitial);
+        world.syncLedges(rects, seedInitial, animateRailCollapse);
         activeLedgeCount.value = world.ledges.size;
     } else {
         if (world.ledges.size > 0) world.ledges.clear();
@@ -77,6 +81,25 @@ function syncSceneGeometry(seedInitial = false): boolean {
     }
     readingZones = props.context.readReadingZones?.() ?? [];
     return changed;
+}
+
+function syncIceCorners(rects: ReadonlyArray<ThemeStageLedge>): void {
+    const cards = rects.filter((rect) => rect.kind === "shell-card");
+    const top = Math.min(...cards.map((card) => card.top));
+    const topRow = cards.filter((card) => card.top <= top + 6);
+    const left = topRow.reduce<ThemeStageLedge | null>((edge, card) => edge === null || card.left < edge.left ? card : edge, null);
+    const right = topRow.reduce<ThemeStageLedge | null>((edge, card) => edge === null || card.left + card.width > edge.left + edge.width ? card : edge, null);
+    if (left === null || right === null || left.id === right.id) {
+        iceCorners.value = [];
+        return;
+    }
+    const corners = [
+        {side: "left" as const, x: Math.round(left.left + 3), y: Math.round(left.top + 2)},
+        {side: "right" as const, x: Math.round(right.left + right.width - ICE_CORNER_WIDTH - 3), y: Math.round(right.top + 2)},
+    ];
+    iceCorners.value = corners.filter(({x, y}) => !activeOccluders.some((rect) =>
+        x < rect.left + rect.width && x + ICE_CORNER_WIDTH > rect.left
+        && y < rect.top + rect.height && y + ICE_CORNER_HEIGHT > rect.top));
 }
 
 function resizeCanvases(): void {
@@ -379,21 +402,22 @@ function stopLoop(): void {
 
 function tick(now: number): void {
     rafId = null;
-    if (!shouldAnimate()) {
-        clearCanvas(bgCanvas.value);
-        clearCanvas(fgCanvas.value);
+    if (!mounted || document.hidden || highContrast.value) return;
+    const animate = shouldAnimate();
+
+    // 仅在事件置脏或过渡动画/拖动期间同步几何；若本帧矩形仍在变化则自动续帧，稳定后归零（静止零布局测量）。
+    if (dirtyFrames > 0) {
+        dirtyFrames -= 1;
+        const changed = syncSceneGeometry(world.ledges.size === 0, animate);
+        if (changed) dirtyFrames = Math.max(dirtyFrames, 6);
+    }
+    if (!animate) {
+        if (dirtyFrames > 0) scheduleFrame();
         return;
     }
     const dt = lastTime === 0 ? 0.016 : Math.min((now - lastTime) / 1000, 0.05);
     lastTime = now;
     const t = now / 1000;
-
-    // 仅在事件置脏或过渡动画/拖动期间同步几何；若本帧矩形仍在变化则自动续帧，稳定后归零（静止零布局测量）。
-    if (dirtyFrames > 0) {
-        dirtyFrames -= 1;
-        const changed = syncSceneGeometry(world.ledges.size === 0);
-        if (changed) dirtyFrames = Math.max(dirtyFrames, 6);
-    }
 
     world.step(dt, t, props.snowMode, props.snowRate, pointer);
     if (props.snowMode === "snow-ledge" && pointer.active) {
@@ -426,7 +450,11 @@ function tick(now: number): void {
         if (props.snowMode === "snow-ledge") drawOverlayLedges(fgCtx, isLight, t);
     }
 
-    rafId = requestAnimationFrame(tick);
+    scheduleFrame();
+}
+
+function scheduleFrame(): void {
+    if (rafId === null && mounted && !document.hidden && !highContrast.value) rafId = requestAnimationFrame(tick);
 }
 
 function syncLoop(): void {
@@ -434,22 +462,23 @@ function syncLoop(): void {
         stopLoop();
         clearCanvas(bgCanvas.value);
         clearCanvas(fgCanvas.value);
-        return;
-    }
-    if (rafId === null) {
         lastTime = 0;
-        rafId = requestAnimationFrame(tick);
     }
+    if (shouldAnimate() || dirtyFrames > 0) scheduleFrame();
 }
 
 function markGeometryDirty(): void {
     dirtyFrames = Math.max(dirtyFrames, 12);
+    scheduleFrame();
 }
 
 function onPointerMove(event: PointerEvent): void {
-    if (props.snowMode !== "snow-ledge" || !shouldAnimate()) return;
     // 拖动浮动窗或分栏手柄期间保持遮罩与积雪跟手同步。
-    if (event.buttons !== 0) dirtyFrames = Math.max(dirtyFrames, 4);
+    if (event.buttons !== 0) {
+        dirtyFrames = Math.max(dirtyFrames, 4);
+        scheduleFrame();
+    }
+    if (props.snowMode !== "snow-ledge" || !shouldAnimate()) return;
     if (pointer.active) {
         pointer.vx = event.clientX - pointer.x;
         pointer.vy = event.clientY - pointer.y;
@@ -479,6 +508,7 @@ function onInputTyping(event: Event): void {
 }
 
 function onVisibilityChange(): void {
+    if (!document.hidden) markGeometryDirty();
     syncLoop();
 }
 
@@ -503,6 +533,7 @@ let forcedColorsQuery: MediaQueryList | null = null;
 function updateMediaFlags(): void {
     reducedMotion.value = motionQuery?.matches === true;
     highContrast.value = contrastQuery?.matches === true || forcedColorsQuery?.matches === true;
+    markGeometryDirty();
     syncLoop();
 }
 
@@ -518,9 +549,7 @@ onMounted(() => {
         updateMediaFlags();
     }
     if (typeof MutationObserver === "function" && document.body !== null) {
-        domObserver = new MutationObserver(() => {
-            dirtyFrames = Math.max(dirtyFrames, 12);
-        });
+        domObserver = new MutationObserver(markGeometryDirty);
         domObserver.observe(document.body, {childList: true, subtree: true});
     }
     resizeCanvases();
@@ -629,6 +658,15 @@ onBeforeUnmount(() => {
         <canvas ref="bgCanvas" class="winter-stage__canvas" />
     </div>
     <Teleport to="body">
+        <span
+            v-for="corner in iceCorners"
+            :key="corner.side"
+            class="winter-stage__ice-corner"
+            :data-winter-glass-corner="corner.side"
+            :data-appearance="context.appearance.value"
+            :style="{left: `${corner.x}px`, top: `${corner.y}px`, width: `${ICE_CORNER_WIDTH}px`, height: `${ICE_CORNER_HEIGHT}px`, zIndex: context.zIndex.foreground}"
+            aria-hidden="true"
+        ></span>
         <canvas
             ref="fgCanvas"
             class="winter-stage__fg"
@@ -671,6 +709,36 @@ onBeforeUnmount(() => {
 
 .winter-stage__bg[data-appearance="light"] .winter-stage__bokeh {
     opacity: 0.68;
+}
+
+.winter-stage__ice-corner {
+    position: fixed;
+    pointer-events: none;
+    color: rgba(177, 220, 250, 0.72);
+    background: radial-gradient(ellipse at 0 0, currentColor 19%, transparent 87%);
+    clip-path: path("M 0 18 L 4 14 L 5 9 L 10 6 L 16 5 L 21 1 L 27 2 L 32 0 L 32 0.7 L 27 2.7 L 21.2 1.7 L 16.3 5.7 L 10.4 6.7 L 5.8 9.4 L 4.7 14.6 L 0 19 Z \
+        M 4.7 14 L 7.4 17 L 7 23 L 9 27 L 7 33 L 8.3 27 L 6.4 23.4 L 6.7 17.3 L 4.2 14.6 Z \
+        M 6.5 22.8 L 3.6 24.6 L 2.6 29 L 2.8 24.4 L 6.4 22 Z \
+        M 10 6.5 L 13.8 9.4 L 20.7 8 L 29 10.4 L 34 9.6 L 38.2 12 L 33.9 10.2 L 29 11 L 20.7 8.6 L 13.7 10.1 L 9.7 7 Z \
+        M 16 5.4 L 13.1 1.7 L 13.5 0 L 13.6 1.6 L 16.5 5 Z \
+        M 20.1 8.2 L 24.1 5.2 L 30 6.1 L 35.4 4.1 L 42 5.2 L 46 2.8 L 46.5 3.1 L 42 5.7 L 35.4 4.7 L 30 6.7 L 24.3 5.8 L 20.6 8.7 Z \
+        M 35.1 4.4 L 37.3 1 L 37.7 0 L 37.8 1.2 L 35.7 4.7 Z \
+        M 41.8 5.4 L 46.2 7.5 L 52.7 6.4 L 59 8 L 52.6 7 L 46.1 8.1 L 41.6 5.9 Z \
+        M 2 20 h 0.7 v 0.7 h -0.7 Z M 10 14 h 0.7 v 0.7 h -0.7 Z M 30 3.7 h 0.7 v 0.7 h -0.7 Z M 16 12 h 0.65 v 0.65 h -0.65 Z");
+}
+
+.winter-stage__ice-corner[data-winter-glass-corner="right"] {
+    transform: scaleX(-1);
+}
+
+.winter-stage__ice-corner[data-appearance="light"] {
+    color: rgba(62, 121, 175, 0.60);
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    .winter-stage__ice-corner {
+        display: none;
+    }
 }
 
 .winter-stage__canvas,
