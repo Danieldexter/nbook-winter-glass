@@ -2,6 +2,12 @@
 
 NeuroBook 主题皮肤。冬夜极光和暖色灯火衬着冰透玻璃，雪会积在卡片上沿，鼠标扫过时扬起雪粉。可以在插件设置里选择关闭、仅飘雪或飘雪加可扫积雪。
 
+![个人版工作台。资源管理器、正文和对话卡片上沿结着薄雪。](docs/images/snow-accumulation.png)
+
+| 卡片上沿的积雪 | 鼠标扫过，积雪被推开并扬起雪粉 |
+| --- | --- |
+| ![扫雪前，编辑器卡片上沿有一条连续的薄雪。](docs/images/snow-detail.png) | ![扫雪时，薄雪出现缺口，碎雪从卡片上沿飞起。](docs/images/snow-sweep.png) |
+
 ## 兼容性
 
 插件 ID 为 `danieldexter.winter-glass`。0.1.0 适用于包含 `Look.glass` 和 `workbench.theme-stages` 的 NeuroBook 个人版 0.19.2。官方 0.19.2 虽能登记插件，但会拒绝主题声明，且无法激活浏览器入口。两种宿主报告同一个版本号，仅靠 `engines.neurobook` 无法区分。
