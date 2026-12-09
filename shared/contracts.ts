@@ -9,7 +9,7 @@ import {command} from "@notnotype/nb-plugin-sdk/commands";
 import {section, setting} from "@notnotype/nb-plugin-sdk/settings";
 import {pluginText} from "@notnotype/nb-plugin-sdk/text";
 
-export const plugin = definePlugin({id: "danieldexter.winter-glass", version: "0.1.0", locations: ["browser"]});
+export const plugin = definePlugin({id: "danieldexter.winter-glass", version: "0.1.1", locations: ["browser"]});
 
 const text = pluginText<typeof import("../locales/zh-CN.json")>(plugin.id);
 

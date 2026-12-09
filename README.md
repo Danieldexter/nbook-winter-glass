@@ -14,9 +14,11 @@ NeuroBook 主题皮肤。冬夜极光和暖色灯火衬着冰透玻璃，雪会�
 
 ## 兼容性
 
-插件 ID 为 `danieldexter.winter-glass`。0.1.0 适用于包含 `Look.glass` 和 `workbench.theme-stages` 的 NeuroBook 个人版 0.19.2。官方 0.19.2 虽能登记插件，但会拒绝主题声明，且无法激活浏览器入口。两种宿主报告同一个版本号，仅靠 `engines.neurobook` 无法区分。
+插件 ID 为 `danieldexter.winter-glass`。0.1.1 适用于包含 `Look.glass` 和 `workbench.theme-stages` 的 NeuroBook 个人版 0.19.2。展开的 Bot／会话栏积雪需要宿主包含[右轨修复](https://github.com/Danieldexter/neuro-book/commit/4eadf1d0787946082b5623d4e147aa8b7b8fc513)。官方 0.19.2 虽能登记插件，但会拒绝主题声明，且无法激活浏览器入口。两种宿主报告同一个版本号，仅靠 `engines.neurobook` 无法区分。
 
 ## 构建与安装
+
+从 [v0.1.1 预发行](https://github.com/Danieldexter/nbook-winter-glass/releases/tag/v0.1.1) 下载 ZIP，解压后安装包含 `package.json` 的目录。
 
 安装 Bun 1.4.4 或以上版本。先从已安装依赖、含上述两个皮肤接口的 NeuroBook 个人版源码构建 SDK，记下命令最后打印的 `.tgz` 路径，再到本仓库构建插件。
 
