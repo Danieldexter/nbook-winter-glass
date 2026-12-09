@@ -1,0 +1,56 @@
+{
+    "manifest": {
+        "displayName": "冬夜极光玻璃",
+        "description": "冬夜极光玻璃：Apple Liquid Glass 冰透毛玻璃、圣诞氛围配色、双层景深飘雪、卡片顶沿积雪滑落与鼠标扫雪交互"
+    },
+    "settingsSections": {
+        "winter": {
+            "title": "冬夜极光玻璃",
+            "groups": {
+                "snow": {
+                    "title": "飘雪与积雪"
+                }
+            }
+        }
+    },
+    "settings": {
+        "snowMode": {
+            "title": "飘雪与积雪模式",
+            "description": "默认开启缓慢积雪、边沿自然滑落与鼠标扫雪；专注时可切到仅飘雪或关闭",
+            "choices": {
+                "off": {
+                    "title": "关闭"
+                },
+                "snow": {
+                    "title": "仅飘雪"
+                },
+                "snowLedge": {
+                    "title": "飘雪 + 可扫积雪"
+                }
+            }
+        },
+        "snowRate": {
+            "title": "积雪积累速度",
+            "description": "控制卡片顶沿积雪增厚与自然滑落的节奏",
+            "choices": {
+                "slow": {
+                    "title": "缓慢（推荐）"
+                },
+                "normal": {
+                    "title": "适中"
+                },
+                "brisk": {
+                    "title": "较快"
+                }
+            }
+        }
+    },
+    "commands": {
+        "shake-snow": {
+            "title": "冬夜极光玻璃：抖落全部积雪"
+        },
+        "toggle-snow": {
+            "title": "冬夜极光玻璃：切换飘雪与积雪模式"
+        }
+    }
+}

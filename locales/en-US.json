@@ -1,0 +1,56 @@
+{
+    "manifest": {
+        "displayName": "Winter Glass",
+        "description": "Winter Glass: Apple Liquid Glass frosted theme with restrained Christmas palette, layered snowfall, edge-sliding snow ledges, and mouse snow brushing"
+    },
+    "settingsSections": {
+        "winter": {
+            "title": "Winter Glass",
+            "groups": {
+                "snow": {
+                    "title": "Snowfall & Ledges"
+                }
+            }
+        }
+    },
+    "settings": {
+        "snowMode": {
+            "title": "Snowfall & Ledge Mode",
+            "description": "Slow snow accumulation, edge sliding, and mouse brushing are enabled by default",
+            "choices": {
+                "off": {
+                    "title": "Off"
+                },
+                "snow": {
+                    "title": "Snowfall only"
+                },
+                "snowLedge": {
+                    "title": "Snowfall + Brushable snow"
+                }
+            }
+        },
+        "snowRate": {
+            "title": "Accumulation Speed",
+            "description": "Controls how fast snow builds up on card edges before sliding off",
+            "choices": {
+                "slow": {
+                    "title": "Slow (Recommended)"
+                },
+                "normal": {
+                    "title": "Normal"
+                },
+                "brisk": {
+                    "title": "Brisk"
+                }
+            }
+        }
+    },
+    "commands": {
+        "shake-snow": {
+            "title": "Winter Glass: Shake off accumulated snow"
+        },
+        "toggle-snow": {
+            "title": "Winter Glass: Cycle snowfall mode"
+        }
+    }
+}

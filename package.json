@@ -1,0 +1,18 @@
+{
+    "name": "winter-glass",
+    "publisher": "danieldexter",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "license": "AGPL-3.0-only",
+    "repository": "https://github.com/Danieldexter/nbook-winter-glass",
+    "engines": {
+        "neurobook": "0.19.2"
+    },
+    "scripts": {
+        "build": "nbooke build --clean"
+    },
+    "l10n": {
+        "source": "zh-CN"
+    }
+}
