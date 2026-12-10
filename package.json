@@ -1,7 +1,7 @@
 {
     "name": "winter-glass",
     "publisher": "danieldexter",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "private": true,
     "type": "module",
     "license": "AGPL-3.0-only",
@@ -10,7 +10,7 @@
         "neurobook": "0.19.2"
     },
     "scripts": {
-        "build": "nbooke build --clean"
+        "build": "NODE_ENV=production nbooke build --clean"
     },
     "l10n": {
         "source": "zh-CN"

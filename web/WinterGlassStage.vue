@@ -8,13 +8,18 @@
  *   以及输入框打字时的极轻冰晶微闪。
  */
 
-import {onBeforeUnmount, onMounted, ref, shallowRef, watch} from "vue";
+import {computed, onBeforeUnmount, onMounted, ref, shallowRef, watch} from "vue";
 
 import type {ThemeStageContext, ThemeStageLedge, ThemeStageRect} from "@notnotype/nb-plugin-sdk/workbench";
 
 import type {SnowMode, SnowRate} from "../shared/contracts";
+import christmasFir from "./assets/christmas-fir.webp";
+import garlandSprig from "./assets/garland-sprig.webp";
+import santaCap from "./assets/santa-cap.webp";
+import {ChristmasTrim, EMPTY_CHRISTMAS_LAYOUT} from "./christmas-trim";
+import type {ChristmasLayout} from "./christmas-trim";
 import {BIN_WIDTH, cornerFactor, glassEdgeOffsetY, isLocalXVisible, SnowWorld} from "./snow-physics";
-import type {SnowFlake, SnowLedgeState} from "./snow-physics";
+import type {SnowFlake, SnowLedgeState, SnowSurface} from "./snow-physics";
 
 defineOptions({name: "WinterGlassStage"});
 
@@ -36,6 +41,13 @@ const brushedCount = ref(0);
 const ICE_CORNER_WIDTH = 62;
 const ICE_CORNER_HEIGHT = 35;
 const iceCorners = shallowRef<ReadonlyArray<{readonly side: "left" | "right"; readonly x: number; readonly y: number}>>([]);
+const christmas = shallowRef<ChristmasLayout>(EMPTY_CHRISTMAS_LAYOUT);
+const garlandY = (progress: number): number => 6 + Math.sin(progress * Math.PI * 3) ** 2 * 9;
+const garlandWire = computed(() => Array.from({length: 81}, (_, index) => `${index / 80 * 1000},${garlandY(index / 80)}`).join(" "));
+const garlandLights = Array.from({length: 12}, (_, index) => {
+    const progress = (index + 0.75) / 13;
+    return {left: `${progress * 100}%`, top: `${(garlandY(progress) + 3) / 30 * 100}%`, color: index === 4 || index === 10 ? "red" : index === 2 || index === 8 ? "sage" : "warm"};
+});
 
 const world = new SnowWorld();
 const pointer = {x: -999, y: -999, vx: 0, vy: 0, active: false};
@@ -51,6 +63,7 @@ let lastGeometryKey = "";
 let activeOccluders: ReadonlyArray<ThemeStageLedge> = [];
 let readingZones: ReadonlyArray<ThemeStageRect> = [];
 let domObserver: MutationObserver | null = null;
+let christmasTrim: ChristmasTrim | null = null;
 let mounted = false;
 
 function shouldAnimate(): boolean {
@@ -63,14 +76,44 @@ function clearCanvas(canvas: HTMLCanvasElement | null): void {
     if (ctx !== null) ctx.clearRect(0, 0, canvas.width, canvas.height);
 }
 
+/** 左栏的内容卡保持原宽滑进网格外框，卡片矩形与外框的交集才是还能托住雪的顶沿。 */
+function readVisibleLedges(): ReadonlyArray<SnowSurface> {
+    const rects = props.context.readLedges();
+    const frames = new Map<string, Element>();
+    document.querySelectorAll<HTMLElement>('[data-panel-name="sidebar"][data-nb-snow-ledge="shell-card"]').forEach((card) => {
+        const frame = card.closest("[data-leaf]");
+        if (frame && card.dataset.shellCard) frames.set(card.dataset.shellCard, frame);
+    });
+    const surfaces: SnowSurface[] = [];
+    for (const rect of rects) {
+        const frame = frames.get(rect.id);
+        if (!frame || rect.kind !== "shell-card") {
+            surfaces.push(rect.kind === "shell-card" && rect.id === "rail:auxiliarybar" ? {...rect, collapseSide: "right"} : rect);
+            continue;
+        }
+        const clip = frame.getBoundingClientRect();
+        const left = Math.max(clip.left, rect.left);
+        const width = Math.min(clip.right, rect.left + rect.width) - left;
+        if (width <= 0) continue;
+        // 宿主的弹窗遮挡区间相对于原卡片，裁切后须换算到新左沿。
+        const offset = left - rect.left;
+        const visibleSpans = rect.visibleSpans?.map(({start, end}) => ({
+            start: Math.max(0, start - offset), end: Math.min(width, end - offset),
+        })).filter(({start, end}) => end > start) ?? [{start: 0, end: width}];
+        surfaces.push({...rect, left, width, visibleSpans, collapseSide: "left"});
+    }
+    return surfaces;
+}
+
 /** 同步当前视口内的可见承接卡片、弹窗遮挡轮廓与阅读区；DOM 变化、滚动与弹窗入场过渡期间跟手刷新，稳定后即停测。 */
 function syncSceneGeometry(seedInitial = false, animateRailCollapse = false): boolean {
-    const rects = props.context.readLedges();
+    const rects = readVisibleLedges();
     const key = rects.map((r) => `${r.id}:${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}:${String(r.zOrder ?? 0)}:${String(r.visibleSpans?.length ?? -1)}`).join("|");
     const changed = key !== lastGeometryKey;
     lastGeometryKey = key;
     activeOccluders = rects.filter((rect) => rect.kind === "dialog" || rect.kind === "popover");
     activeOccluderCount.value = activeOccluders.length;
+    syncChristmasTrim();
     if (changed) syncIceCorners(rects);
     if (props.snowMode === "snow-ledge") {
         world.syncLedges(rects, seedInitial, animateRailCollapse);
@@ -81,6 +124,14 @@ function syncSceneGeometry(seedInitial = false, animateRailCollapse = false): bo
     }
     readingZones = props.context.readReadingZones?.() ?? [];
     return changed;
+}
+
+function syncChristmasTrim(): void {
+    const layout = christmasTrim?.sync(!highContrast.value) ?? EMPTY_CHRISTMAS_LAYOUT;
+    // 小帽传送到文档顶层，需和积雪一样避开覆盖标题栏的弹窗；原生猫上的帽子由宿主层叠自然遮挡。
+    christmas.value = {...layout, brands: layout.brands.filter((cap) => !activeOccluders.some((rect) =>
+        cap.left < rect.left + rect.width && cap.left + cap.width > rect.left
+        && cap.top < rect.top + rect.height && cap.top + cap.height > rect.top))};
 }
 
 function syncIceCorners(rects: ReadonlyArray<ThemeStageLedge>): void {
@@ -533,12 +584,14 @@ let forcedColorsQuery: MediaQueryList | null = null;
 function updateMediaFlags(): void {
     reducedMotion.value = motionQuery?.matches === true;
     highContrast.value = contrastQuery?.matches === true || forcedColorsQuery?.matches === true;
+    syncChristmasTrim();
     markGeometryDirty();
     syncLoop();
 }
 
 onMounted(() => {
     mounted = true;
+    christmasTrim = new ChristmasTrim(santaCap, markGeometryDirty);
     if (typeof window.matchMedia === "function") {
         motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
         contrastQuery = window.matchMedia("(prefers-contrast: more)");
@@ -571,6 +624,8 @@ onBeforeUnmount(() => {
     stopLoop();
     domObserver?.disconnect();
     domObserver = null;
+    christmasTrim?.dispose();
+    christmasTrim = null;
     window.removeEventListener("resize", resizeCanvases);
     window.removeEventListener("scroll", markGeometryDirty, {capture: true});
     window.removeEventListener("transitionend", markGeometryDirty, {capture: true});
@@ -598,7 +653,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <div class="winter-stage__bg" aria-hidden="true" data-winter-glass-bg :data-appearance="context.appearance.value">
+    <div class="winter-stage__bg" aria-hidden="true" data-winter-glass-bg :data-appearance="context.appearance.value" :data-christmas-scene="christmas.scene">
         <svg v-if="!highContrast" class="winter-stage__bokeh" viewBox="0 0 1200 620" preserveAspectRatio="xMidYMid slice">
             <defs>
                 <radialGradient id="wg-gold" cx="50%" cy="50%" r="50%">
@@ -655,9 +710,38 @@ onBeforeUnmount(() => {
                 />
             </g>
         </svg>
+        <img v-if="christmas.scene === 'shelf'" :src="christmasFir" class="winter-stage__tree winter-stage__tree--shelf" data-winter-glass-tree="shelf" alt="" draggable="false" />
+        <div
+            v-if="christmas.garland"
+            class="winter-stage__garland"
+            data-winter-glass-garland
+            :style="{left: `${christmas.garland.left}px`, top: `${christmas.garland.top}px`, width: `${christmas.garland.width}px`, height: `${christmas.garland.height}px`}"
+        >
+            <svg viewBox="0 0 1000 30" preserveAspectRatio="none" class="winter-stage__wire">
+                <polyline :points="garlandWire" fill="none" stroke="currentColor" stroke-width="0.7" vector-effect="non-scaling-stroke" />
+            </svg>
+            <span v-for="(light, index) in garlandLights" :key="index" class="winter-stage__bulb" :data-color="light.color" :style="{left: light.left, top: light.top}"></span>
+            <img :src="garlandSprig" class="winter-stage__sprig" alt="" draggable="false" />
+        </div>
         <canvas ref="bgCanvas" class="winter-stage__canvas" />
     </div>
+    <Teleport v-if="christmas.sidebar" :to="christmas.sidebar.target">
+        <span class="winter-stage__sidebar-scene" :data-appearance="context.appearance.value" aria-hidden="true">
+            <img :src="christmasFir" class="winter-stage__tree winter-stage__tree--sidebar" data-winter-glass-tree="sidebar" alt="" draggable="false" />
+        </span>
+    </Teleport>
     <Teleport to="body">
+        <img
+            v-for="(cap, index) in christmas.brands"
+            :key="index"
+            :src="santaCap"
+            class="winter-stage__brand-cap"
+            :data-winter-glass-brand-cap="cap.kind"
+            :style="{left: `${cap.left}px`, top: `${cap.top}px`, width: `${cap.width}px`, height: `${cap.height}px`, zIndex: context.zIndex.foreground}"
+            aria-hidden="true"
+            alt=""
+            draggable="false"
+        />
         <span
             v-for="corner in iceCorners"
             :key="corner.side"
@@ -709,6 +793,127 @@ onBeforeUnmount(() => {
 
 .winter-stage__bg[data-appearance="light"] .winter-stage__bokeh {
     opacity: 0.68;
+}
+
+.winter-stage__tree {
+    position: absolute;
+    display: block;
+    object-fit: contain;
+    object-position: center bottom;
+    pointer-events: none;
+    user-select: none;
+}
+
+.winter-stage__tree--shelf {
+    right: clamp(16px, 3vw, 64px);
+    bottom: -2px;
+    width: auto;
+    height: min(39vh, 350px);
+    max-width: 27vw;
+    opacity: 0.9;
+}
+
+.winter-stage__sidebar-scene {
+    /* 面板本身有隔离上下文：负层级落在玻璃面之上、资源树内容之下，不再被 backdrop-filter 吞掉。 */
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+}
+
+.winter-stage__tree--sidebar {
+    left: 6px;
+    bottom: 5px;
+    width: 140px;
+    max-width: 85%;
+    height: min(27vh, 200px);
+    max-height: 35%;
+    opacity: 0.28;
+}
+
+.winter-stage__bg[data-appearance="light"] .winter-stage__tree--shelf {
+    opacity: 0.66;
+}
+
+.winter-stage__sidebar-scene[data-appearance="light"] .winter-stage__tree--sidebar {
+    opacity: 0.2;
+}
+
+.winter-stage__garland {
+    position: fixed;
+    color: rgba(206, 177, 102, 0.55);
+    pointer-events: none;
+}
+
+.winter-stage__wire {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+.winter-stage__bulb {
+    position: absolute;
+    width: 3px;
+    height: 4px;
+    border-radius: 50%;
+    background: #fff2bf;
+    box-shadow: 0 0 4px 1px rgba(255, 212, 130, 0.75), 0 0 10px 2px rgba(250, 196, 93, 0.22);
+}
+
+.winter-stage__bulb[data-color="red"] {
+    background: #ffd5c6;
+    box-shadow: 0 0 4px 1px rgba(221, 83, 69, 0.85), 0 0 10px 2px rgba(220, 71, 56, 0.25);
+}
+
+.winter-stage__bulb[data-color="sage"] {
+    background: #e1f3cc;
+    box-shadow: 0 0 4px 1px rgba(157, 196, 123, 0.7), 0 0 10px 2px rgba(117, 164, 101, 0.2);
+}
+
+.winter-stage__sprig {
+    position: absolute;
+    right: -3px;
+    top: 0;
+    width: 34px;
+    height: 12px;
+    object-fit: contain;
+}
+
+.winter-stage__brand-cap {
+    position: fixed;
+    display: block;
+    pointer-events: none;
+    user-select: none;
+}
+
+@media (max-width: 600px) {
+    .winter-stage__tree--shelf {
+        right: 7px;
+        height: min(23vh, 180px);
+        max-width: 34vw;
+        opacity: 0.52;
+    }
+
+    .winter-stage__bg[data-appearance="light"] .winter-stage__tree--shelf {
+        opacity: 0.38;
+    }
+
+    .winter-stage__bulb {
+        width: 2px;
+        height: 3px;
+    }
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+    .winter-stage__tree,
+    .winter-stage__garland,
+    .winter-stage__brand-cap {
+        display: none;
+    }
 }
 
 .winter-stage__ice-corner {
