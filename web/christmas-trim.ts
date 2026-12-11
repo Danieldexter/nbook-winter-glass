@@ -37,12 +37,22 @@ export function readMoodCapPlacement(face: SVGPathElement): TrimRect | null {
         const box = face.getBBox();
         const length = face.getTotalLength();
         if (box.width <= 0 || !Number.isFinite(length) || length <= 0) return null;
-        let ear: {readonly x: number; readonly y: number} | null = null;
-        for (let index = 0; index <= 1200; index += 1) {
+        const ear = {x: 0, y: Infinity, index: -1};
+        const sample = (index: number): void => {
             const point = face.getPointAtLength(length * index / 1200);
-            if (point.x > box.x + box.width / 2 && (ear === null || point.y < ear.y)) ear = {x: point.x, y: point.y};
+            if (point.x > box.x + box.width / 2 && point.y < ear.y) {
+                ear.x = point.x;
+                ear.y = point.y;
+                ear.index = index;
+            }
+        };
+        // 先以 49 点定位右耳，再在相邻粗采点之间沿原采样网格细化，最多读取 97 点。
+        for (let index = 0; index <= 1200; index += 25) sample(index);
+        if (ear.index < 0) return null;
+        const coarseIndex = ear.index;
+        for (let index = Math.max(0, coarseIndex - 24); index <= Math.min(1200, coarseIndex + 24); index += 1) {
+            if (index !== coarseIndex) sample(index);
         }
-        if (ear === null) return null;
         const unit = box.width / 138;
         return {left: ear.x - 37 * unit, top: ear.y - 17 * unit, width: 86 * unit, height: 53 * unit};
     } catch {
@@ -131,9 +141,11 @@ export function readChristmasLayout(): ChristmasLayout {
         const tools = shelf.querySelector<HTMLElement>(".bookshelf-page__shelf-head")?.getBoundingClientRect();
         let garland: TrimRect | null = null;
         if (desk && tools && desk.width > 0) {
-            const top = desk.bottom + 1;
+            const narrow = window.innerWidth <= 600;
+            // 先给灯线留下至少 8px 高度，再从剩余间隙拨出窄屏上方的留白。
+            const top = desk.bottom + 1 + (narrow ? Math.min(4, Math.max(0, tools.top - desk.bottom - 10)) : 0);
             const height = Math.min(30, tools.top - top - 1);
-            const width = Math.min(desk.width - 12, window.innerWidth <= 600 ? desk.width - 12 : 820);
+            const width = narrow ? desk.width - 12 : Math.min(desk.width - 12, 820);
             if (height >= 8 && width >= 120 && top + height > 0 && top < window.innerHeight) garland = {left: desk.left + 6, top, width, height};
         }
         return {scene: "shelf", garland, sidebar: null, brands};
@@ -155,6 +167,7 @@ export function readChristmasLayout(): ChristmasLayout {
 export class ChristmasTrim {
     private readonly moods = new Map<HTMLElement, MoodCap>();
     private disposed = false;
+    private layout = EMPTY_CHRISTMAS_LAYOUT;
 
     constructor(private readonly capUrl: string, private readonly onDirty: () => void) {
         // Vue 可以先挂自定义元素、品牌脚本再完成注册；仅在这次舞台还活着时补一次同步。
@@ -180,7 +193,16 @@ export class ChristmasTrim {
             }
             cap.sync();
         }
-        return enabled ? readChristmasLayout() : EMPTY_CHRISTMAS_LAYOUT;
+        const next = enabled ? readChristmasLayout() : EMPTY_CHRISTMAS_LAYOUT;
+        const sameRect = (a: TrimRect | null, b: TrimRect | null): boolean => a === b || (a !== null && b !== null
+            && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height);
+        if (next.scene !== this.layout.scene || !sameRect(next.garland, this.layout.garland)
+            || !sameRect(next.sidebar, this.layout.sidebar) || next.sidebar?.target !== this.layout.sidebar?.target
+            || next.brands.length !== this.layout.brands.length || next.brands.some((cap, index) => {
+                const previous = this.layout.brands[index];
+                return previous === undefined || cap.kind !== previous.kind || !sameRect(cap, previous);
+            })) this.layout = next;
+        return this.layout;
     }
 
     dispose(): void {

@@ -38,6 +38,47 @@ function drawNativeCat(root: ShadowRoot): {head: SVGGElement; face: SVGPathEleme
 }
 
 describe("ChristmasTrim", () => {
+    it.each([0.785, 0.817, 0.843, 0.871, 0.907])("非恒定右耳轮廓 %s 与原 1201 点定位一致，几何调用不超过 100 次", (tip) => {
+        const face = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        const pointAt = (position: number) => {
+            const t = position / 1200;
+            return {x: 87 + 69 * Math.cos(t * Math.PI * 2), y: 45 + 30 * Math.sin(t * Math.PI * 2) - 26 * Math.exp(-(((t - tip) / 0.025) ** 2))};
+        };
+        const getPoint = vi.fn(pointAt);
+        Object.defineProperties(face, {
+            getBBox: {value: () => ({x: 18, y: 0, width: 138, height: 80})},
+            getTotalLength: {value: () => 1200},
+            getPointAtLength: {value: getPoint},
+        });
+        let ear = {x: 0, y: Infinity};
+        for (let index = 0; index <= 1200; index += 1) {
+            const point = pointAt(index);
+            if (point.x > 87 && point.y < ear.y) ear = point;
+        }
+        const placement = readMoodCapPlacement(face)!;
+        expect(Math.abs(placement.left - (ear.x - 37))).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(placement.top - (ear.y - 17))).toBeLessThanOrEqual(0.5);
+        expect(placement.width).toBe(86);
+        expect(placement.height).toBe(53);
+        expect(getPoint.mock.calls.length).toBeLessThanOrEqual(100);
+        expect(getPoint.mock.calls.length).toBeGreaterThan(49);
+    });
+
+    it("稳定装饰复用布局对象，品牌几何独立改变时更新布局", () => {
+        const root = fixture('<header data-titlebar-brand><span class="nb-brand-mark"></span></header>');
+        const brand = root.querySelector(".nb-brand-mark")!;
+        rect(brand, {left: 20, top: 8, width: 24, height: 24});
+        const trim = new ChristmasTrim("cap", () => undefined);
+        trims.push(trim);
+        const first = trim.sync();
+        expect(trim.sync()).toBe(first);
+        rect(brand, {left: 40, top: 8, width: 24, height: 24});
+        const moved = trim.sync();
+        expect(moved).not.toBe(first);
+        expect(moved.brands[0]!.left - first.brands[0]!.left).toBe(20);
+        expect(trim.sync()).toBe(moved);
+    });
+
     it("帽子落在原生右耳并随头部组保留，轮廓与 Shadow DOM 换新后重新附帽", async () => {
         const host = document.createElement("neurobook-mood");
         document.body.append(host);
@@ -94,6 +135,21 @@ describe("ChristmasTrim", () => {
         trim.sync();
         expect(shadow.querySelector("[data-winter-glass-mood-cap]")).toBeNull();
         expect(shadow.querySelector("[data-winter-glass-cap-style]")).toBeNull();
+    });
+
+    it("390px 书架的灯串把多出的间隙留给案头，窄间隙仍容得下灯线", () => {
+        const viewport = vi.spyOn(window, "innerWidth", "get").mockReturnValue(390);
+        try {
+            const root = fixture('<main data-bookshelf-page><section data-shelf-desk></section><div class="bookshelf-page__shelf-head"></div></main>');
+            rect(root.querySelector("section")!, {left: 12, top: 40, width: 366, height: 100});
+            const tools = root.querySelector(".bookshelf-page__shelf-head")!;
+            rect(tools, {left: 12, top: 178, width: 366, height: 30});
+            expect(readChristmasLayout().garland).toEqual({left: 18, top: 145, width: 354, height: 30});
+            rect(tools, {left: 12, top: 150, width: 366, height: 30});
+            expect(readChristmasLayout().garland).toEqual({left: 18, top: 141, width: 354, height: 8});
+        } finally {
+            viewport.mockRestore();
+        }
     });
 
     it("灯串只占案头与工具行之间，进入作品后换成被左侧外框裁切的淡树", () => {
